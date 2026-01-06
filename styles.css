@@ -1,0 +1,70 @@
+/* The container for our new price */
+.price-rounder-container {
+    position: relative;
+    display: inline-block;
+    color: #1a73e8; /* Blue color to indicate it's modified */
+    font-weight: bold;
+    cursor: help;
+    border-bottom: 1px dotted #1a73e8;
+}
+
+/* The hidden "Original Price" tooltip */
+.original-price-popup {
+    visibility: hidden;
+    width: auto;
+    min-width: 100px;
+    background-color: #202124;
+    color: #ffffff;
+    text-align: center;
+    border-radius: 4px;
+    padding: 6px 10px;
+    position: absolute;
+    z-index: 10000;
+    bottom: 130%; 
+    left: 50%;
+    transform: translateX(-50%);
+    opacity: 0;
+    transition: opacity 0.2s ease-in-out;
+    font-size: 12px;
+    font-family: sans-serif;
+    white-space: nowrap;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+    pointer-events: none;
+}
+
+/* Arrow for the tooltip */
+.original-price-popup::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-left: -5px;
+    border-width: 5px;
+    border-style: solid;
+    border-color: #202124 transparent transparent transparent;
+}
+
+/* Show popup on hover */
+.price-rounder-container:hover .original-price-popup {
+    visibility: visible;
+    opacity: 1;
+}
+
+.price-rounder-container:hover {
+    background-color: rgba(26, 115, 232, 0.1);
+}
+
+.price-masked {
+  filter: blur(8px) !important;
+  background-color: rgba(0,0,0,0.05) !important; /* Slight tint to show it's interactive */
+  border-radius: 4px;
+  cursor: pointer !important;
+  transition: filter 0.3s ease;
+  user-select: none !important;
+  display: inline-block;
+}
+
+.price-unmasked {
+  filter: none !important;
+  background-color: transparent !important;
+}

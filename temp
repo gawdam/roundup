@@ -1,0 +1,92 @@
+let settings = { enabled: true, currency: 'INR' };
+
+const currencyMap = {
+  'INR': { symbol: '₹', locale: 'en-IN' },
+  'USD': { symbol: '$', locale: 'en-US' },
+  'EUR': { symbol: '€', locale: 'de-DE' },
+  'GBP': { symbol: '£', locale: 'en-GB' }
+};
+
+chrome.runtime.onMessage.addListener((request) => {
+  if (request.action === "update") {
+    settings.enabled = request.enabled;
+    settings.currency = request.currency;
+    settings.enabled ? applyRounding() : revertRounding();
+  }
+});
+
+const roundLogic = (cleanPrice) => {
+  let rounded;
+  
+  // If it has decimals (1299.00 or 1299.50) -> Round up
+  if (cleanPrice % 1 !== 0 || cleanPrice.toString().includes('.')) {
+    rounded = Math.ceil(cleanPrice);
+  } 
+
+  // If it's a whole number ending in 9 (1299) -> Round to next 10 (1300)
+  else if (Math.floor(cleanPrice) % 10 === 9) {
+    rounded = Math.ceil((cleanPrice + 1) / 10) * 10;
+  } 
+
+  else if (Math.floor(cleanPrice) % 10 === 8) {
+    rounded = Math.ceil((cleanPrice + 2) / 10) * 10;
+  } 
+
+  else if (Math.floor(cleanPrice) % 100 === 90) {
+    rounded = Math.ceil((cleanPrice + 10) / 100) * 100;
+  } 
+
+  else if (Math.floor(cleanPrice) % 1000 === 900) {
+    rounded = Math.ceil((cleanPrice + 100) / 1000) * 1000;
+  } 
+
+  else {
+    rounded = cleanPrice;
+  }
+  return rounded;
+};
+
+const processElement = (el) => {
+  if (!settings.enabled) return;
+  
+  // 1. Handle Split Elements (IKEA style)
+  if (el.classList.contains('pip-price__integer') || el.classList.contains('a-price-whole')) {
+    if (!el.dataset.original) el.dataset.original = el.textContent;
+    const cleanPrice = parseFloat(el.textContent.replace(/,/g, ''));
+    if (!isNaN(cleanPrice)) {
+      el.textContent = new Intl.NumberFormat(currencyMap[settings.currency].locale).format(roundLogic(cleanPrice));
+    }
+    return;
+  }
+
+  // 2. Handle Plain Text (Rs.800 style)
+  const regex = /(Rs\.?|₹|\$|€|£)\s*([\d,]+(\.\d{2})?)/g;
+  if (el.nodeType === 3 && regex.test(el.textContent)) {
+    if (!el.parentElement.dataset.originalText) el.parentElement.dataset.originalText = el.textContent;
+    el.textContent = el.textContent.replace(regex, (match, sym, priceStr) => {
+      const cleanPrice = parseFloat(priceStr.replace(/,/g, ''));
+      const rounded = roundLogic(cleanPrice);
+      const activeSym = currencyMap[settings.currency].symbol;
+      return `${activeSym}${new Intl.NumberFormat(currencyMap[settings.currency].locale).format(rounded)}`;
+    });
+  }
+};
+
+const applyRounding = () => {
+  document.querySelectorAll('.pip-price__integer, .a-price-whole').forEach(processElement);
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+  let n; while (n = walker.nextNode()) processElement(n);
+};
+
+const revertRounding = () => {
+  document.querySelectorAll('[data-original]').forEach(el => el.textContent = el.dataset.original);
+  document.querySelectorAll('[data-original-text]').forEach(el => el.textContent = el.dataset.originalText);
+};
+
+// Initial Start
+chrome.storage.sync.get({ enabled: true, currency: 'INR' }, (data) => {
+  settings = data;
+  if (settings.enabled) setTimeout(applyRounding, 500);
+  const observer = new MutationObserver(() => { if (settings.enabled) applyRounding(); });
+  observer.observe(document.body, { childList: true, subtree: true });
+});

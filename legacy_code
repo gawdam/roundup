@@ -1,0 +1,155 @@
+let isRoundingEnabled = true;
+
+// 1. Listen for messages from the Popup
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === "toggleRounding") {
+    isRoundingEnabled = request.enabled;
+    isRoundingEnabled ? applyRounding() : revertRounding();
+  }
+});
+
+const roundLogic = (cleanPrice) => {
+  let rounded;
+  
+  // If it has decimals (1299.00 or 1299.50) -> Round up
+  if (cleanPrice % 1 !== 0 || cleanPrice.toString().includes('.')) {
+    rounded = Math.ceil(cleanPrice);
+  } 
+
+  // If it's a whole number ending in 9 (1299) -> Round to next 10 (1300)
+  else if (Math.floor(cleanPrice) % 10 === 9) {
+    rounded = Math.ceil((cleanPrice + 1) / 10) * 10;
+  } 
+
+  else if (Math.floor(cleanPrice) % 10 === 8) {
+    rounded = Math.ceil((cleanPrice + 2) / 10) * 10;
+  } 
+
+  else if (Math.floor(cleanPrice) % 100 === 90) {
+    rounded = Math.ceil((cleanPrice + 10) / 100) * 100;
+  } 
+
+  else if (Math.floor(cleanPrice) % 1000 === 900) {
+    rounded = Math.ceil((cleanPrice + 100) / 1000) * 1000;
+  } 
+
+  else {
+    rounded = cleanPrice;
+  }
+  return rounded;
+};
+
+const processGeneralText = (node) => {
+  if (!isRoundingEnabled) return;
+  const inrRegex = /(Rs\.?|₹|\$)\s*([\d,]+(\.\d{2})?)/g;
+  
+  if (node.textContent && inrRegex.test(node.textContent)) {
+    // Store original text for reversion
+    if (!node.parentElement.dataset.originalText) {
+      node.parentElement.dataset.originalText = node.textContent;
+    }
+
+    node.textContent = node.textContent.replace(inrRegex, (match, symbol, priceStr) => {
+      const cleanPrice = parseFloat(priceStr.replace(/,/g, ''));
+      if (isNaN(cleanPrice)) return match;
+      
+      const rounded = roundLogic(cleanPrice);
+      const locale = (symbol === '$') ? 'en-US' : 'en-IN';
+      return `${symbol}${new Intl.NumberFormat(locale).format(rounded)}`;
+    });
+  }
+};
+
+const processSplitPrice = (integerElement) => {
+  if (!isRoundingEnabled) return;
+
+  // 1. Save original value if not already saved
+  if (!integerElement.dataset.original) {
+    integerElement.dataset.original = integerElement.textContent;
+  }
+
+  // 2. Clean the value (remove commas) and round it
+  const rawValue = integerElement.textContent.replace(/,/g, '');
+  const cleanPrice = parseFloat(rawValue);
+
+  if (!isNaN(cleanPrice)) {
+    const rounded = roundLogic(cleanPrice);
+    // 3. Update the text with Indian formatting
+    integerElement.textContent = new Intl.NumberFormat('en-IN').format(rounded);
+  }
+};
+
+const processAmazonBlock = (element) => {
+  if (!isRoundingEnabled) return;
+  const whole = element.querySelector('.a-price-whole');
+  const fraction = element.querySelector('.a-price-fraction');
+  const symbol = element.querySelector('.a-price-symbol')?.textContent || '₹';
+
+  if (whole) {
+    if (!whole.dataset.original) whole.dataset.original = whole.textContent;
+    
+    const fullText = whole.textContent.trim() + (fraction ? "." + fraction.textContent : "");
+    const cleanPrice = parseFloat(fullText.replace(/[^\d.]/g, ''));
+    
+    if (!isNaN(cleanPrice)) {
+      const rounded = roundLogic(cleanPrice);
+      whole.textContent = new Intl.NumberFormat('en-IN').format(rounded);
+      if (fraction) fraction.style.display = 'none';
+    }
+  }
+};
+
+const applyRounding = () => {
+  // Catch Amazon specific blocks
+  document.querySelectorAll('.a-price').forEach(processAmazonBlock);
+  document.querySelectorAll('.pip-price__integer').forEach(processSplitPrice);
+  
+  // Catch general text strings (like ₹1,299.00)
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+  let n;
+  while (n = walker.nextNode()) {
+    if (n.parentElement.tagName !== 'SCRIPT' && n.parentElement.tagName !== 'STYLE') {
+      processGeneralText(n);
+    }
+  }
+};
+
+const revertRounding = () => {
+  // Revert Amazon blocks
+  document.querySelectorAll('.a-price').forEach(block => {
+    const whole = block.querySelector('.a-price-whole');
+    const fraction = block.querySelector('.a-price-fraction');
+    if (whole && whole.dataset.original) whole.textContent = whole.dataset.original;
+    if (fraction) fraction.style.display = 'inline';
+  });
+
+  document.querySelectorAll('.pip-price__integer').forEach(el => {
+    if (el.dataset.original) {
+      el.textContent = el.dataset.original;
+    }
+  });
+
+  // Revert general text
+  document.querySelectorAll('[data-original-text]').forEach(el => {
+    el.textContent = el.dataset.originalText;
+  });
+};
+
+// Start
+chrome.storage.sync.get({ enabled: true }, (data) => {
+  isRoundingEnabled = data.enabled;
+  if (isRoundingEnabled) applyRounding();
+
+  const observer = new MutationObserver((mutations) => {
+    if (!isRoundingEnabled) return;
+    mutations.forEach(m => m.addedNodes.forEach(node => {
+      if (node.nodeType === 1) {
+        node.querySelectorAll('.a-price').forEach(processAmazonBlock);
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null, false);
+        let t;
+        while (t = walker.nextNode()) processGeneralText(t);
+      }
+    }));
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+});
